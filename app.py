@@ -132,6 +132,91 @@ def get_transactions():
         if connection is not None:
             connection.close()
 
+
+@app.route("/api/filters", methods =["GET"]) 
+def get_filters():
+
+    connection = None
+    cursor = None
+
+    try:
+        connection = get_db_connection()
+        cursor = connection.cursor(dictionary=True)
+
+        selected_company = request.args.get("company")
+        selected_platform = request.args.get("platform")
+
+        company_query = """
+            SELECT DISTINCT company 
+            FROM transactions
+            ORDER BY company ASC;
+        """
+
+        cursor.execute(company_query)
+        companies = cursor.fetchall()
+
+        platform_query = """
+            SELECT DISTINCT platform
+            FROM transactions
+            ORDER BY platform ASC;
+        """
+
+        cursor.execute(platform_query)
+        platforms = cursor.fetchall()
+
+        user_query = """
+            SELECT DISTINCT unique_id
+            FROM transactions
+        """
+
+        user_values = []
+
+        if selected_company is not None:
+            user_query += " WHERE company = %s"
+            user_values.append(selected_company)
+        
+        user_query += " ORDER BY unique_id ASC"
+        
+        cursor.execute(user_query, user_values)
+        users = cursor.fetchall()
+
+        model_query = """
+            SELECT DISTINCT model
+            FROM transactions
+        """
+
+        model_values = []
+
+        if selected_platform is not None:
+            model_query += " Where platform = %s"
+            model_values.append(selected_platform)
+
+        model_query += " Order BY model ASC"
+
+        cursor.execute(model_query, model_values)
+        models = cursor.fetchall()
+
+        results = {
+            "companies" : [row["company"] for row in companies],
+            "platforms" : [row["platform"] for row in platforms],
+            "users" : [row["unique_id"] for row in users],
+            "models" : [row["model"] for row in models]
+        }
+
+        return jsonify(results)
+
+
+    except Exception as error:
+        return jsonify({"error": str(error)}), 500
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        if connection is not None:
+            connection.close()
+
+
 # Return total spending grouped by company
 @app.route("/api/spending/companies", methods=["GET"])
 def get_company_spending():

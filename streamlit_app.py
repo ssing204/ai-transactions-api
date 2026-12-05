@@ -1,6 +1,7 @@
 import streamlit as st
 import pandas as pd
 import requests
+from math import ceil
 
 # API address
 API_URL = "http://127.0.0.1:5001"
@@ -10,23 +11,96 @@ st.set_page_config(
     page_title="AI Billing Dashboard",
     layout="wide"
 )
-
 st.title("AI Billing Dashboard")
 st.write("AI token usage and cost monitoring")
 
 # Function to retrieve JSON from Flask
-def fetch_data(endpoint):
+def fetch_data(endpoint, params = None):
     response = requests.get(
         f"{API_URL}{endpoint}",
+        params=params,
         timeout=10
     )
     response.raise_for_status()
     return response.json()
 
+# Create pages
+if "transactions_page" not in st.session_state:
+    st.session_state["transactions_page"] = 1
+
+page = st.session_state["transactions_page"]
+page_size = 20
+
+# Reset function when switching between companies
+def reset_transactions_page():
+    st.session_state["transactions_page"] = 1
+
 # Retrieve information 
 try:
-    transactions = fetch_data("/api/transactions")
+
     companies = fetch_data("/api/spending/companies")
+    filters = fetch_data("/api/filters")
+
+    # Company dropdown
+    selected_company = st.selectbox(
+    "Filter transactions by company",
+    options=[None] + filters["companies"],
+    format_func=lambda company: "All companies" if company is None else company,
+    on_change=reset_transactions_page
+    )
+
+    # Platform dropdown
+    selected_platform = st.selectbox(
+    "Filter transactions by platform",
+    options=[None] + filters["platforms"],
+    format_func=lambda platform: "All platforms" if platform is None else platform,
+    on_change=reset_transactions_page
+    )
+
+    filter_params = {}
+    if selected_company is not None:
+        filter_params["company"] = selected_company
+    
+    if selected_platform is not None:
+        filter_params["platform"] = selected_platform
+    
+    filtered_options = fetch_data (
+        "/api/filters", params = filter_params
+    )
+
+    selected_user = st.selectbox(
+        "Filter transactions by user",
+        options = [None] + filtered_options["users"],
+        format_func=lambda user: "All users" if user is None else user,
+        on_change=reset_transactions_page
+    )
+
+    selected_model = st.selectbox(
+        "Filter transactions by model",
+        options = [None] + filtered_options["models"],
+        format_func=lambda model: "All models" if model is None else model,
+        on_change=reset_transactions_page
+    )
+
+    transaction_params = {"page": page, "limit": page_size}
+
+    if selected_company is not None:
+        transaction_params["company"] = selected_company
+
+    if selected_platform is not None:
+        transaction_params["platform"] = selected_platform
+
+    if selected_user is not None:
+        transaction_params["unique_id"] = selected_user
+
+    if selected_model is not None:
+        transaction_params["model"] = selected_model
+
+    transactions = fetch_data(
+        "/api/transactions",
+        params=transaction_params
+    )
+        
     users = fetch_data("/api/spending/users")
     budgets = fetch_data("/api/budgets/companies")
 
@@ -72,13 +146,44 @@ with col2:
 
 
 # Display transactions table
-st.subheader("Transactions (First 20)")
+st.subheader("Transactions")
 st.dataframe(transactions_df)
-st.caption(
-    "Showing the first 20 transactions "
-    "in transaction-number order."
+
+# 
+matching_transactions = total_transactions
+
+if selected_company is not None:
+    matching_transactions = sum(
+        row["transaction_count"]
+        for row in companies
+        if row["company"] == selected_company
+    )
+
+# Establish total pages based on number of company specific transactions 
+total_pages = max(1, ceil(matching_transactions / page_size))
+
+
+# Switching pages functionality
+def change_page (step):
+    st.session_state["transactions_page"] += step
+
+previous_col, status_col, next_col = st.columns(3)
+
+previous_col.button(
+    "Previous",
+    disabled = (page <=1),
+    on_click = change_page,
+    args=(-1,)
 )
 
+status_col.caption(f"Page {page} of {total_pages}")
+
+next_col.button(
+    "Next",
+    disabled=(page >= total_pages),
+    on_click=change_page,
+    args=(1,)
+)
 
 # Company spending visualization
 st.subheader("Company Spending")
